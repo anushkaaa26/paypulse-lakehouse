@@ -6,7 +6,7 @@ import boto3
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="PayPulse Lakehouse API", version="1.0.0")
+app = FastAPI(title="PayPulse Lakehouse API", version="1.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -22,9 +22,13 @@ ATHENA_OUTPUT = os.getenv(
 )
 
 VERIFIED_SNAPSHOT: dict[str, Any] = {
-    "source": "VERIFIED_LAKEHOUSE_SNAPSHOT",
+    "source": "VERIFIED_AWS_RUN_ARCHIVE",
     "region": "ap-southeast-2",
     "bucket": "s3://paypulse-lakehouse-anushka-26/",
+    "script_bucket": (
+        "s3://aws-glue-assets-780603796929-ap-southeast-2/scripts/"
+        "paypulse-silver-to-gold.py"
+    ),
     "database": "paypulse_db",
     "pipeline_counts": {
         "bronze_ingested": 52441,
@@ -77,7 +81,34 @@ VERIFIED_SNAPSHOT: dict[str, Any] = {
         "queue_ms": 57,
         "data_scanned_kb": 0.15,
         "parity_diff": 0.00,
+        "previous_error_fixed": (
+            "Resolved HIVE_BAD_DATA (Parquet INT32 vs varchar) by casting "
+            "ingest_date to STRING prior to groupBy."
+        ),
     },
+    "glue_proof_runs": [
+        {
+            "job": "paypulse-bronze-to-silver",
+            "run_id": "jr_ba9aad876f070d0adc5a95d806cb62d3829b4b235b8dad316089214f0bba8471",
+            "state": "SUCCEEDED",
+            "seconds": 50,
+            "note": "Wrote silver/transactions/ingest_date=2026-12-05/*.snappy.parquet",
+        },
+        {
+            "job": "paypulse-silver-to-gold",
+            "run_id": "jr_498da2c91cccc63531a8910363eaf5f111b97353c8db33fea1021df684ed579d",
+            "state": "SUCCEEDED",
+            "seconds": 52,
+            "note": "Initial Gold aggregation run",
+        },
+        {
+            "job": "paypulse-silver-to-gold",
+            "run_id": "jr_0e5da48822e25d035c04445e6e319c35e37828c79de4845ac6392273dd35cc84",
+            "state": "SUCCEEDED",
+            "seconds": 132,
+            "note": "String-cast ingest_date fix verified in Athena (319 ms, 0.15 KB scanned)",
+        },
+    ],
     "scd2_sample": [
         {
             "customer_id": "CUST_10492",
@@ -122,7 +153,10 @@ def query_live_athena() -> list[dict[str, Any]] | None:
         return None
     client = boto3.client("athena", region_name=AWS_REGION)
     resp = client.start_query_execution(
-        QueryString="SELECT ingest_date, txn_count, total_amount, avg_amount FROM gold_daily_transactions ORDER BY ingest_date",
+        QueryString=(
+            "SELECT ingest_date, txn_count, total_amount, avg_amount "
+            "FROM gold_daily_transactions ORDER BY ingest_date"
+        ),
         QueryExecutionContext={"Database": ATHENA_DB},
         ResultConfiguration={"OutputLocation": ATHENA_OUTPUT},
     )
