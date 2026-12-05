@@ -20,12 +20,14 @@ gold_path = "s3://paypulse-lakehouse-anushka-26/gold/daily_transactions/"
 silver_df = spark.read.parquet(silver_path)
 
 gold_daily_df = (
-    silver_df.groupBy("ingest_date")
+    silver_df.withColumn("ingest_date_str", F.col("ingest_date").cast("string"))
+    .groupBy("ingest_date_str")
     .agg(
         F.count("*").cast("bigint").alias("txn_count"),
         F.round(F.sum("amount"), 2).cast("double").alias("total_amount"),
         F.round(F.avg("amount"), 2).cast("double").alias("avg_amount"),
     )
+    .withColumnRenamed("ingest_date_str", "ingest_date")
     .orderBy("ingest_date")
 )
 
